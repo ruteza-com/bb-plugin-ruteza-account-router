@@ -1,0 +1,69 @@
+{
+  "name": "bb-plugin-ruteza-account-router",
+  "version": "0.3.33",
+  "type": "module",
+  "keywords": [
+    "bb-plugin",
+    "account-pool",
+    "quota",
+    "codex",
+    "openai-api",
+    "claude",
+    "gemini",
+    "project-routing"
+  ],
+  "engines": {
+    "bb": ">=0.51",
+    "bbPluginSdk": ">=0.6.216"
+  },
+  "bb": {
+    "name": "Ruteza Account Router",
+    "description": "Assign account pools to projects, set priorities, and see which account served each reply. Рутеза · Пулы аккаунтов.",
+    "branding": {
+      "icon": "SlidersHorizontal"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "bbMarketplace": {
+    "category": "agents-and-providers",
+    "secondaryCategories": [
+      "token-usage-and-limits"
+    ],
+    "screenshots": [
+      "./screenshots/general.png",
+      "./screenshots/pool.png",
+      "./screenshots/accounts.png"
+    ]
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0",
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "bb plugin build . && esbuild standalone.ts --bundle --platform=node --format=esm --outfile=dist/standalone.mjs",
+    "typecheck": "tsc --noEmit --skipLibCheck",
+    "test": "node check.cjs && node check-standalone.cjs"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "description": "Account pools for projects. Connect Codex, OpenAI API, Claude, and Gemini, set priorities, and switch accounts when quotas run out.",
+  "author": {
+    "name": "Ruteza",
+    "url": "https://ruteza.com/"
+  },
+  "homepage": "https://ruteza.com/ruteza-ai/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ruteza-com/bb-plugin-ruteza-account-router.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ruteza-com/bb-plugin-ruteza-account-router/issues"
+  },
+  "license": "MIT"
+}

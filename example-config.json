@@ -1,0 +1,12 @@
+{
+  "pools": [
+    {
+      "id": "7299582b-a11b-4717-900a-ca8a9ff1a6aa",
+      "name": "Team",
+      "strategy": "order",
+      "accounts": ["work", "claude-work", "gemini-work"]
+    }
+  ],
+  "defaultPool": "off",
+  "assignments": {"ruteza":"7299582b-a11b-4717-900a-ca8a9ff1a6aa"}
+}
