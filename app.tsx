@@ -51,6 +51,11 @@ function Settings() {
   const [selectedAccount,setSelectedAccount]=useState<string|null>(null);
   const [confirmDisconnect,setConfirmDisconnect]=useState<string|null>(null);
   const [quotaLoading,setQuotaLoading]=useState(false);
+  const [refreshingAccount,setRefreshingAccount]=useState<string|null>(null);
+  const loginPanel=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if (login) loginPanel.current?.scrollIntoView({block:"nearest"});
+  },[login?.id]);
   const [showNew,setShowNew] = useState(false);
   const dirty = !!view && !!draft && JSON.stringify(view.config)!==JSON.stringify(draft);
   const pending = login?.status==="waiting" || login?.status==="starting";
@@ -71,7 +76,7 @@ function Settings() {
         const next=await rpc.call("pollLogin",login.id);
         if (disposed) return;
         if (next.status==="ready") {
-          finishConnection("Codex");
+          finishConnection("Codex", next.profile);
           return;
         }
         setLogin(next);
@@ -124,17 +129,32 @@ function Settings() {
     setApiKey("");
     setProvider("Codex");
   }
-  function finishConnection(connected: string) {
+  function finishConnection(connected: string, accountId?:string) {
     resetConnection();
     setConnectedProvider(connected);
     setMessage("{provider} account connected.");
-    void refresh(true);
-    if (connected === "Codex") {
-      setQuotaLoading(true);
-      void rpc.call("refreshQuotas",null).then(updateAccounts)
-        .catch(error=>setMessage(errorMessage(error,"Could not load account limits.")))
-        .finally(()=>setQuotaLoading(false));
-    }
+    if (!accountId) { void refresh(true); return; }
+    setQuotaLoading(true);
+    void rpc.call("refreshQuota",accountId).then(next=>{
+      updateAccounts(next);
+      if (next.accounts.find(account=>account.id===accountId)?.quotaStatus==="auth") {
+        setMessage("ChatGPT still requires sign-in for this account.");
+      }
+    }).catch(error=>setMessage(errorMessage(error,"Could not load account limits.")))
+      .finally(()=>setQuotaLoading(false));
+  }
+  async function refreshAccountLimits(id:string) {
+    setRefreshingAccount(id);
+    setMessage("");
+    try {
+      const next=await rpc.call("refreshQuota",id);
+      updateAccounts(next);
+      const status=next.accounts.find(account=>account.id===id)?.quotaStatus;
+      setMessage(status==="available" ? "Limits updated." : status==="auth"
+        ? "Sign in again to check limits." : "ChatGPT did not return quota data. Try refreshing.");
+    } catch (error) {
+      setMessage(errorMessage(error,"Could not load account limits."));
+    } finally {setRefreshingAccount(null);}
   }
   const start = (input:{profile:string})=>void actions(()=>rpc.call("startLogin",input),setLogin);
   if (!view || !draft) return <p role="status" translate="no" lang={language}>{t(message || "Loading pools…")}</p>;
@@ -334,7 +354,7 @@ function Settings() {
             <button type="button" onClick={()=>{resetConnection();setMessage("");}}>{t("Cancel connection")}</button>
           </div>
         </form>}
-        {login && <section className="rz-box rz-preview" aria-live="polite">
+        {login && <section ref={loginPanel} className="rz-box rz-preview" aria-live="polite">
           {login.status==="starting" && <strong>{t("Codex is requesting a sign-in code…")}</strong>}
           {login.status==="waiting" && <>
             <div className="rz-login-heading"><strong>{t("Enter the code in ChatGPT")}</strong><p className="rz-hint">{t("Copy the code, then open ChatGPT and enter it.")}</p></div>
@@ -408,9 +428,13 @@ function Settings() {
                   </div>
                   <div><h4>{t("Included in pools")}</h4><p className="rz-hint">{accountPools.length ? accountPools.join(", ") : t("This account is not in any pool.")}</p></div>
                   <div className="rz-controls">
-                    {codex && <button type="button" disabled={quotaLoading} onClick={()=>void actions(()=>rpc.call("refreshQuota",account.id),updateAccounts)}>{t("Refresh limits")}</button>}
+                    {codex && <button type="button" disabled={!!refreshingAccount || busy} onClick={()=>void refreshAccountLimits(account.id)}>{t(refreshingAccount===account.id ? "Checking limits…" : "Refresh limits")}</button>}
                     <button type="button" onClick={()=>void actions(()=>rpc.call("setAccountPaused",{id:account.id,paused:!account.paused}),updateAccounts)}>{t(account.paused ? "Resume in pools" : "Pause in pools")}</button>
-                    {codex && <button type="button" disabled={pending || showNew} onClick={()=>void actions(()=>rpc.call("renewCodex",account.id),setLogin)}>{t("Sign in again")}</button>}
+                    {codex && <button type="button" disabled={pending || busy} onClick={()=>void actions(()=>rpc.call("renewCodex",account.id),next=>{
+                      setCopyStatus("idle");
+                      setLogin(next);
+                      setSelectedAccount(null);
+                    })}>{t(busy ? "Please wait…" : "Sign in again")}</button>}
                     <button type="button" onClick={()=>setConfirmDisconnect(account.id)}>{t("Disconnect account")}</button>
                   </div>
                   {confirmDisconnect===account.id && <div className="rz-disconnect">

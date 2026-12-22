@@ -6,8 +6,10 @@ import { relay, type Credential } from "./upstream";
 type Observation = { until:number; remaining:number|null; kind:"ready"|"limited"|"auth"; credential?:string };
 export type Route = {projectId:string|null; threadId:string};
 
-function error(status:number,message:string) {
-  return Response.json({error:{message}},{status,headers:{"cache-control":"no-store"}});
+function error(status:number,message:string,code?:string) {
+  const headers = new Headers({"cache-control":"no-store"});
+  if (code) headers.set("x-ruteza-pool-error",code);
+  return Response.json({error:{message,...(code ? {code} : {})}},{status,headers});
 }
 const maxBody = 48 * 1024 * 1024;
 async function bodyOf(request:Request) {
@@ -45,6 +47,7 @@ export function destination(config:Config,projectId:string|null) {
 
 export function createRouter(deps:{
   config: () => Config;
+  translate?: (message:string) => string;
   credential: (id:string) => Promise<Credential|null>;
   send: (credential:Credential,request:Request,path:string,body:ArrayBuffer|undefined,signal:AbortSignal) => Promise<Response>;
   record?: (route:Route, account:string, status:number, poolName:string, startedAt:number, seenAt:number, email:string|null) => void;
@@ -53,6 +56,7 @@ export function createRouter(deps:{
   const health = new Map<string,Observation>();
   const quotas = new Map<string,Quota>();
   const now = deps.now ?? Date.now;
+  const translate = deps.translate ?? ((message:string) => message);
   const active = new AbortController();
   function observe(id:string) {
     const entry = health.get(id);
@@ -76,13 +80,14 @@ export function createRouter(deps:{
       if (!pool) return error(409,"This project has no active pool. Select one in the project settings.");
       const signal = AbortSignal.any([request.signal,active.signal]);
       const accounts = [];
+      let hitLimit = false;
       for (const id of pool.accounts) {
         const observed=observe(id);
-        if (observed?.kind==="limited") continue;
         const credential=await deps.credential(id);
         if (!credential) continue;
         if ((credential.kind==="anthropic") !== path.startsWith("/messages")) continue;
         if ((credential.kind==="gemini") !== (path==="/chat/completions")) continue;
+        if (observed?.kind==="limited") { hitLimit = true; continue; }
         const quota=quotas.get(id);
         const windows=quota && now()-quota.checkedAt<300_000
           ? quota.windows.filter(window=>!window.resetAt || window.resetAt>now())
@@ -121,6 +126,7 @@ export function createRouter(deps:{
         }
         if (response.status === 401 || response.status === 429) {
           const kind = response.status === 401 ? "auth" : "limited";
+          if (kind === "limited") hitLimit = true;
           health.set(id,{kind,remaining:null,until:now() + (kind === "auth" ? 300_000 : retryDelay(response.headers,now())),credential:kind === "auth" ? hashToken(credential.token) : undefined});
           void response.body?.cancel().catch(() => {});
           continue;
@@ -131,7 +137,9 @@ export function createRouter(deps:{
         }
         return relay(response);
       }
-      return error(429,"No accounts are available in the assigned pool.");
+      return hitLimit
+        ? error(429,translate("Available accounts in the project pool have reached their limits. Check limits in Ruteza Account Router."),"pool_rate_limited")
+        : error(429,translate("No connected accounts are available in the project pool. Sign in again or connect an account in Ruteza Account Router."),"pool_no_connected_accounts");
     },
   };
 }

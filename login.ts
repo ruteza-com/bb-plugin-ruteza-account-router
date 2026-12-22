@@ -12,7 +12,7 @@ export type Login = {
 };
 type Job = {view:Login;child:ChildProcess;timer:NodeJS.Timeout;owner:string};
 
-export function deviceLogin(root:string) {
+export function deviceLogin(root:string, onReady:(profile:string)=>void = ()=>{}) {
   const jobs = new Map<string,Job>();
   const launching = new Set<string>();
   const clear = (job:Job) => {clearTimeout(job.timer);job.view.code=null;job.view.url=null;};
@@ -81,6 +81,7 @@ export function deviceLogin(root:string) {
           }
           if (view.status === "cancelled") return;
           await rename(auth,join(directory,"auth.json"));
+          onReady(profile);
           view.status="ready";
         } catch {fail("Codex did not save the sign-in file.");}
         finally {cleanup();}

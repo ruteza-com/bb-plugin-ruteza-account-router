@@ -2,6 +2,7 @@ import { unlinkSync } from "node:fs";
 import { apiProviders } from "./providers";
 import { lstat, mkdir, unlink, writeFile } from "node:fs/promises";
 import { deviceLogin } from "./login";
+import { translate } from "./locale";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
@@ -62,15 +63,20 @@ export default function activate(bb: BbPluginApi) {
   // Loading an enabled plugin starts routing; the panel can pause it for this run.
   db.prepare("INSERT OR IGNORE INTO router_preferences VALUES (1,'en',1)").run();
   db.prepare("UPDATE router_preferences SET enabled=1 WHERE id=1").run();
-  async function preferences() {
+  function preferences() {
     const row = readPreferences.get() as {language:"en"|"ru";enabled:0|1};
     return {language:row.language,enabled:row.enabled===1};
   }
   const canRoute = async () => (await preferences()).enabled;
-  const logins = deviceLogin(root);
+  const logins = deviceLogin(root, id => {
+    pendingQuota.delete(id);
+    quotaResults.delete(id);
+    router.clearAccount(id);
+  });
   const credentials = (id:string) => readCredential(root,id);
   const router = createRouter({
     config:() => readConfig().config,
+    translate:message => translate(preferences().language,message),
     credential:id=>readActiveCredential(root,id),
     send,
     record:(route,id,_status,poolName,startedAt,seenAt,email) => {
@@ -89,7 +95,7 @@ export default function activate(bb: BbPluginApi) {
     const running=pendingQuota.get(id);
     if (running) return running;
     const last=quotaResults.get(id)?.checkedAt ?? router.quota(id)?.checkedAt ?? 0;
-    if (Date.now()-last<(force ? 10_000 : 60_000)) return;
+    if (!force && Date.now()-last < 60_000) return;
     const task=(async()=>{
       const credential=await credentials(id);
       if (credential?.kind!=="chatgpt") return;
@@ -106,7 +112,9 @@ export default function activate(bb: BbPluginApi) {
       }
     })();
     pendingQuota.set(id,task);
-    try {await task;} finally {pendingQuota.delete(id);}
+    try {await task;} finally {
+      if (pendingQuota.get(id)===task) pendingQuota.delete(id);
+    }
   }
 
   async function safeAccountFolder(id:string) {
